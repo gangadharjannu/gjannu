@@ -37,6 +37,8 @@ CONFIG = json.loads((ROOT / "site.config.json").read_text("utf-8"))
 CHANNEL_ID = CONFIG["channel"]["id"]
 HANDLE = CONFIG["channel"]["handle"]
 UA = "Mozilla/5.0 (compatible; channel-site-builder/1.0)"
+HTTP_ATTEMPTS = 4
+RETRYABLE_HTTP_CODES = {429, 500, 502, 503, 504}
 
 FIELDS = ["id", "title", "description", "published", "duration", "views", "likes", "is_short"]
 
@@ -72,8 +74,18 @@ def save_record(rec):
 
 def http_get(url, method="GET"):
     req = urllib.request.Request(url, headers={"User-Agent": UA}, method=method)
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.status, r.read()
+    for attempt in range(HTTP_ATTEMPTS):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            if e.code not in RETRYABLE_HTTP_CODES or attempt == HTTP_ATTEMPTS - 1:
+                raise
+            e.close()
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == HTTP_ATTEMPTS - 1:
+                raise
+        time.sleep(2**attempt)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
